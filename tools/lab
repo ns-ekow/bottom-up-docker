@@ -19,8 +19,9 @@ VM=bud
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
 die() { echo "$*" >&2; exit 2; }
-# Lima's guest agent socket exists only inside a Lima VM.
-IN_VM=0; [ -S /run/lima-guestagent.sock ] && IN_VM=1
+# Lima's guest agent socket exists only inside a Lima VM. A lab VM built another way (the
+# VirtualBox VM in vm/windows/README.md) sets BUD_IN_VM=1 instead.
+IN_VM=0; { [ -S /run/lima-guestagent.sock ] || [ "${BUD_IN_VM:-}" = 1 ]; } && IN_VM=1
 
 if [ $IN_VM -eq 0 ]; then
   command -v limactl >/dev/null || die "limactl not found: run ./setup first (it installs Lima in ~/.local/bin)"
