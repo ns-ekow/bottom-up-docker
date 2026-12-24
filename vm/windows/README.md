@@ -5,9 +5,9 @@ builds the same VM on a Windows laptop with VirtualBox: same Ubuntu build, same 
 provisioning scripts. The Linux setup is the reference. Each step here is its Windows equivalent,
 added to this guide only after it worked on a real Windows machine.
 
-> **Status: in progress.** Steps 1–12 are done and checked: the VM boots, you can log in over
-> SSH, the course is cloned to `/course`, it's provisioned and passes `vm/verify`, and a `clean`
-> snapshot gives you a working reset. The rest of the setup is listed at the end and is added here as each step is confirmed.
+> **Status: complete.** Steps 1–13 are done and checked: the VM boots, you can log in over SSH,
+> the course is cloned to `/course`, it's provisioned and passes `vm/verify`, `tools/lab` runs
+> experiments in it, and a `clean` snapshot gives you a working reset.
 
 ## Why not just run `./setup` inside a Linux VM?
 
@@ -38,7 +38,7 @@ there. Instead, the VirtualBox VM **is** `bud`.
   ```
 
 All commands below are for **PowerShell**. Make a short name for VirtualBox's command-line tool
-first. It lasts until you close the window:
+first. It lasts until you close the window (to keep it, add the same line to the file at `$PROFILE`):
 
 ```powershell
 Set-Alias vbm "C:\Program Files\Oracle\VirtualBox\VBoxManage.exe"
@@ -368,6 +368,38 @@ vbm startvm bud --type headless
 To check that a reset really happened, write a file under `/var/lib/bud` before it. It's gone
 afterwards. On Windows, the old differencing disk in `Snapshots\` is replaced by a new one.
 
+## Step 13: Run experiments with `tools/lab`
+
+`tools/lab` recognizes a Lima VM by a socket file that Lima creates. This VM has no such file, so
+set `BUD_IN_VM=1` to tell the script it's already inside the lab VM. Files in `/etc/profile.d/`
+run at every login, which makes the setting permanent. Inside the VM:
+
+```bash
+echo 'export BUD_IN_VM=1' | sudo tee /etc/profile.d/bud-in-vm.sh
+exit                                                # log in again so the file is read
+```
+
+After logging in again:
+
+```bash
+echo "BUD_IN_VM=$BUD_IN_VM"                         # expect BUD_IN_VM=1
+cd /course
+tools/lab exp m00/pid-namespace; echo "exit code: $?"
+```
+
+Expect `inside: pid=1`, a line starting with `ok    exp`, and `exit code: 0`.
+
+Then replace the `clean` snapshot, or the next reset removes this setting. Shut the VM down with
+`sudo poweroff`, wait for `VMState="poweroff"`, and run in PowerShell:
+
+```powershell
+vbm snapshot bud delete clean                       # removes the restore point, keeps the current disk
+vbm snapshot bud take clean --description "Provisioned, vm/verify passed, tools/lab works (BUD_IN_VM=1)"
+vbm snapshot bud list                               # one snapshot: clean … *
+```
+
+Don't run `restorecurrent` before this: it goes back to the old snapshot and discards the setting.
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |
@@ -381,11 +413,6 @@ afterwards. On Windows, the old differencing disk in `Snapshots\` is replaced by
 | git in `/course`: *detected dubious ownership in repository* | The clone is owned by root (it was run with `sudo`). Make it yours: `sudo chown -R bud_user:bud_user /course`. Don't add a `safe.directory` exception, which only hides the problem. |
 | `provision.sh` seems stuck, and `ps -o pid,stat,cmd -p <PID>` shows `T` for `apt-get` (or another step) | The process is paused, usually by Ctrl+Z in its window. From a second SSH session, resume it with `sudo kill -CONT <PID>`. Nothing is lost. |
 | `ssh` times out after a start, and `console.log` ends in `Kernel panic - not syncing` (seen once: `BUG: ENTRY_TRAMPOLINE stack guard page was hit` in `snapd`) | An occasional guest crash when VirtualBox runs on Hyper-V (`HM: … fall back to NEM` in `Logs\VBox.log`). The OS has stopped, so the power button does nothing. Run `vbm controlvm bud poweroff`, then `vbm startvm bud --type headless`. If it happens again, try fewer CPUs: with the VM off, run `vbm modifyvm bud --cpus 2`. |
+| `tools/lab` inside the VM: *VM 'bud' is not running* | `BUD_IN_VM` isn't set, so the script thinks it's on the host. See Step 13, and log in again after creating the file. If it's set, update the repo: `git -C /course pull --ff-only`. |
 | After a reset, files from before it are still there | `restorecurrent` didn't run, or was refused because the VM was still shutting down. Wait for `VMState="poweroff"`, then run it again and look for `0%...100%`. |
 | You need a way in while the host-only network is broken | Add a temporary NAT port forward: `vbm controlvm bud natpf1 "ssh,tcp,127.0.0.1,2222,,22"`, then run `ssh -i $HOME\.ssh\bud_ed25519 -p 2222 bud_user@127.0.0.1`. Remove it afterwards with `vbm controlvm bud natpf1 delete ssh`. |
-
-## Still to come
-
-These steps are added above once they're confirmed:
-
-- Running `tools/lab` against this VM
