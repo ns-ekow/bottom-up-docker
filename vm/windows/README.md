@@ -389,7 +389,14 @@ tools/lab exp m00/pid-namespace; echo "exit code: $?"
 
 Expect `inside: pid=1`, a line starting with `ok    exp`, and `exit code: 0`.
 
-Then replace the `clean` snapshot, or the next reset removes this setting. Shut the VM down with
+Some tests build the pinned upstream source, which `./setup` downloads on Linux. Download it inside
+the VM (about 730 MB; it's safe to run again if it's interrupted):
+
+```bash
+tools/fetch-src                                     # one "ok" line per project
+```
+
+Then replace the `clean` snapshot, or the next reset removes the setting and the source. Shut the VM down with
 `sudo poweroff`, wait for `VMState="poweroff"`, and run in PowerShell:
 
 ```powershell
@@ -398,7 +405,7 @@ vbm snapshot bud take clean --description "Provisioned, vm/verify passed, tools/
 vbm snapshot bud list                               # one snapshot: clean … *
 ```
 
-Don't run `restorecurrent` before this: it goes back to the old snapshot and discards the setting.
+Don't run `restorecurrent` before this: it goes back to the old snapshot and discards both.
 
 ## Troubleshooting
 
@@ -414,5 +421,6 @@ Don't run `restorecurrent` before this: it goes back to the old snapshot and dis
 | `provision.sh` seems stuck, and `ps -o pid,stat,cmd -p <PID>` shows `T` for `apt-get` (or another step) | The process is paused, usually by Ctrl+Z in its window. From a second SSH session, resume it with `sudo kill -CONT <PID>`. Nothing is lost. |
 | `ssh` times out after a start, and `console.log` ends in `Kernel panic - not syncing` (seen once: `BUG: ENTRY_TRAMPOLINE stack guard page was hit` in `snapd`) | An occasional guest crash when VirtualBox runs on Hyper-V (`HM: … fall back to NEM` in `Logs\VBox.log`). The OS has stopped, so the power button does nothing. Run `vbm controlvm bud poweroff`, then `vbm startvm bud --type headless`. If it happens again, try fewer CPUs: with the VM off, run `vbm modifyvm bud --cpus 2`. |
 | `tools/lab` inside the VM: *VM 'bud' is not running* | `BUD_IN_VM` isn't set, so the script thinks it's on the host. See Step 13, and log in again after creating the file. If it's set, update the repo: `git -C /course pull --ff-only`. |
+| `shim-subreaper` fails: *cannot stat '../../src/containerd/.'* | The pinned source isn't in the VM. Run `tools/fetch-src` (Step 13). |
 | After a reset, files from before it are still there | `restorecurrent` didn't run, or was refused because the VM was still shutting down. Wait for `VMState="poweroff"`, then run it again and look for `0%...100%`. |
 | You need a way in while the host-only network is broken | Add a temporary NAT port forward: `vbm controlvm bud natpf1 "ssh,tcp,127.0.0.1,2222,,22"`, then run `ssh -i $HOME\.ssh\bud_ed25519 -p 2222 bud_user@127.0.0.1`. Remove it afterwards with `vbm controlvm bud natpf1 delete ssh`. |

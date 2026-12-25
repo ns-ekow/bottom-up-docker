@@ -32,7 +32,9 @@ fi
 # vmpath: a path as the VM sees it. run_vm <dir> <command...>: run a command in the VM, in <dir>.
 if [ $IN_VM -eq 1 ]; then
   vmpath() { realpath "$1"; }                       # already inside: paths are VM paths
-  run_vm() { local dir=$1; shift; (cd "$dir" && "$@"); }
+  # Run without a terminal: with one, a script's background programs can be suspended when they
+  # read from it, and ps shows extra state flags (S+ instead of S).
+  run_vm() { local dir=$1; shift; (cd "$dir" && setsid -w "$@" </dev/null); }
 else
   # The VM mounts one host folder at /course (normally the repo). Paths are computed relative to
   # that folder, so copies of the repo inside it (worktrees, test workspaces) work too.

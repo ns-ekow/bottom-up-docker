@@ -9,13 +9,22 @@ check() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1 (want $2
 
 # Tests run under `bash -e`, and the exit codes being checked are non-zero on purpose, so every
 # command whose status we check runs as `cmd && rc=0 || rc=$?`.
-# run_pid1 <command...>: start bud-init as PID 1 in the background; sets U (job) and P1 (bud-init's host PID)
-run_pid1() { timeout 10 unshare --pid --fork --mount-proc "$T/bud-init" -- "$@" & U=$!; sleep 0.5; P1=$(pgrep -f "^$T/bud-init" | head -1); }
+# run_pid1 <command...>: start bud-init as PID 1 in the background; sets U (job) and P1 (bud-init's host PID).
+# The command creates $T/ready once its signal handling is set up. Wait for that file (up to 5s)
+# rather than for a fixed time, which is too short on a slow VM.
+run_pid1() {
+  rm -f "$T/ready"
+  timeout 10 unshare --pid --fork --mount-proc "$T/bud-init" -- "$@" & U=$!
+  for _ in $(seq 100); do [ -e "$T/ready" ] && break; sleep 0.05; done
+  P1=$(pgrep -f "^$T/bud-init" | head -1) || true
+}
+# send_term: send SIGTERM to bud-init; if it isn't running, say so instead of ending the script silently.
+send_term() { kill -TERM "$P1" 2>/dev/null || { echo "FAIL  bud-init is not running, so SIGTERM can't be sent"; fails=$((fails + 1)); }; }
 
 # 1. SIGTERM sent to PID 1 reaches the command: its handler runs, records the signal and exits 5.
 #    (A PID 1 that just dies on SIGTERM would take the command down with it, without the handler running.)
-run_pid1 sh -c "trap 'echo TERM > $T/got; exit 5' TERM; sleep 30 & wait"
-kill -TERM "$P1"; wait "$U" && rc=0 || rc=$?
+run_pid1 sh -c "trap 'echo TERM > $T/got; exit 5' TERM; touch $T/ready; sleep 30 & wait"
+send_term; wait "$U" && rc=0 || rc=$?
 check "SIGTERM is forwarded to the command" "5 TERM" "$rc $(cat "$T/got" 2>/dev/null || echo none)"
 
 # 2. A command killed by a signal gives exit code 128 + the signal's number (SIGKILL is 9).
@@ -30,6 +39,6 @@ check "orphans are reaped (zombies left)" 0 "$out"
 timeout 10 unshare --pid --fork --mount-proc "$T/bud-init" -- sh -c 'exit 7' && rc=0 || rc=$?; check "exit code passes through" 7 $rc
 
 # 5. A command that ignores SIGTERM keeps running; bud-init waits for it instead of hanging or quitting.
-run_pid1 sh -c 'trap "" TERM; sleep 1; exit 3'; kill -TERM "$P1"; wait "$U" && rc=0 || rc=$?; check "doesn't quit early when the command ignores SIGTERM" 3 $rc
+run_pid1 sh -c "trap '' TERM; touch $T/ready; sleep 2; exit 3"; send_term; wait "$U" && rc=0 || rc=$?; check "doesn't quit early when the command ignores SIGTERM" 3 $rc
 
 [ $fails -eq 0 ]
